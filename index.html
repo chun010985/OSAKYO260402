@@ -1,0 +1,1379 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>京阪之旅</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Vue 3 -->
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <!-- Font Awesome Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- Google Fonts: Zen Maru Gothic (加入 900 字重) -->
+    <link href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@400;500;700;900&display=swap" rel="stylesheet">
+
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        sakura: {
+                            light: '#fff0f5', // 淺粉紅背景
+                            DEFAULT: '#ffb7c5', // 櫻花粉
+                            dark: '#ff8fab', // 深粉紅
+                            text: '#5d4037', // 溫暖的深褐色文字
+                        }
+                    },
+                    fontFamily: {
+                        sans: ['"Zen Maru Gothic"', 'sans-serif'],
+                    },
+                    boxShadow: {
+                        'soft': '0 4px 20px -2px rgba(255, 183, 197, 0.4)',
+                        'card': '0 2px 10px rgba(0,0,0,0.05)',
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        /* 強制所有元素使用 Zen Maru Gothic 字體 */
+        body, button, input, select, textarea, h1, h2, h3, h4, h5, h6, span, p, div {
+            font-family: 'Zen Maru Gothic', sans-serif;
+        }
+
+        body {
+            background-color: #fff0f5; /* 延伸底色 */
+            -webkit-tap-highlight-color: transparent;
+        }
+        /* 隱藏滾動條但保留功能 */
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+        .app-container {
+            max-width: 480px; /* 模擬手機寬度 */
+            margin: 0 auto;
+            background-color: #fafafa;
+            min-height: 100vh;
+            position: relative;
+            box-shadow: 0 0 20px rgba(0,0,0,0.05);
+            padding-bottom: 80px; /* 避開底部導航 */
+        }
+        /* 載入動畫 */
+        .weather-loading {
+            animation: pulse-bg 1.5s infinite;
+        }
+        @keyframes pulse-bg {
+            0% { opacity: 0.6; }
+            50% { opacity: 1; }
+            100% { opacity: 0.6; }
+        }
+        /* 卡片進場動畫 */
+        .fade-enter-active, .fade-leave-active {
+            transition: opacity 0.3s ease;
+        }
+        .fade-enter-from, .fade-leave-to {
+            opacity: 0;
+        }
+    </style>
+</head>
+<body>
+
+<div id="app" class="app-container">
+    
+    <!-- 1. 頁首 Banner -->
+    <header class="relative h-[250px] w-full overflow-hidden bg-gray-200 group">
+        <!-- 圖片來源綁定 bannerImage 變數 -->
+        <img 
+            :src="bannerImage" 
+            alt="Sakura Banner" 
+            class="w-full h-full object-cover transition-opacity duration-500"
+            referrerpolicy="no-referrer"
+            @error="handleImageError" 
+        >
+        
+        <!-- 漸層遮罩 -->
+        <div class="absolute inset-0 bg-gradient-to-b from-transparent to-black/20 pointer-events-none"></div>
+        
+        <!-- 倒數計時小標籤 -->
+        <div class="absolute top-4 right-4 bg-black/30 backdrop-blur-md px-3 py-1.5 rounded-full text-white text-xs border border-white/30 shadow-sm flex items-center gap-2 z-20">
+            <i class="fa-regular fa-clock"></i>
+            <span v-if="daysUntilTrip > 0">距離出發還有 <b>{{ daysUntilTrip }}</b> 天</span>
+            <span v-else-if="daysUntilTrip === 0">就是今天！出發！✈️</span>
+            <span v-else>旅程第 {{ Math.abs(daysUntilTrip) + 1 }} 天</span>
+        </div>
+
+        <!-- 標題 -->
+        <div class="absolute bottom-10 left-6 text-white text-shadow z-10 pointer-events-none">
+            <h1 class="text-3xl font-bold tracking-widest">京阪之旅</h1>
+            <p class="text-sm opacity-90">2026.04.02 - 04.06</p>
+        </div>
+
+        <!-- 更換封面按鈕 -->
+        <label class="absolute bottom-4 right-4 bg-white/90 px-3 py-2 rounded-full cursor-pointer shadow-lg backdrop-blur-sm active:scale-95 transition-all z-20 hover:bg-white text-sakura-text flex items-center gap-2 group-hover:opacity-100">
+            <input type="file" @change="handleBannerUpload" class="hidden" accept="image/*">
+            <i class="fa-solid fa-camera"></i>
+            <span class="text-xs font-bold">更換封面</span>
+        </label>
+    </header>
+
+    <!-- 圓弧銜接層 & 主內容 -->
+    <main class="relative -mt-6 bg-[#fafafa] rounded-t-[30px] px-4 pt-6 min-h-[500px] z-10">
+        
+        <!-- === TAB 1: 每日行程表 === -->
+        <div v-if="currentTab === 'itinerary'">
+            
+            <!-- 天氣資訊 -->
+            <div class="bg-gradient-to-br from-blue-50 to-sakura-light/50 rounded-2xl mb-6 shadow-soft overflow-hidden transition-all duration-300 border border-white/50 relative">
+                
+                <div v-if="weatherLoading" class="absolute inset-0 bg-white/50 backdrop-blur-sm z-20 flex items-center justify-center">
+                    <div class="text-sakura-dark animate-pulse flex flex-col items-center">
+                        <i class="fa-solid fa-location-dot text-2xl mb-1"></i>
+                        <span class="text-xs font-bold">更新天氣中...</span>
+                    </div>
+                </div>
+
+                <div v-if="currentDayCities.length > 1" class="flex gap-2 px-4 pt-4 overflow-x-auto no-scrollbar z-10 relative">
+                    <button 
+                        v-for="city in currentDayCities" 
+                        :key="city.name"
+                        @click="changeWeatherCity(city)"
+                        :class="['text-xs px-3 py-1.5 rounded-full border transition-all shadow-sm flex items-center gap-1', weatherData.city === city.name ? 'bg-white text-sakura-dark border-sakura/30 font-bold' : 'bg-white/40 text-gray-500 border-transparent hover:bg-white/60']"
+                    >
+                        <i class="fa-solid fa-location-dot text-[10px]" :class="weatherData.city === city.name ? 'text-sakura' : 'text-gray-400'"></i>
+                        {{ city.name }}
+                    </button>
+                </div>
+
+                <div @click="toggleWeather" class="p-4 flex items-center justify-between cursor-pointer active:bg-white/30 hover:bg-white/20 transition-colors">
+                    <div class="flex items-center gap-3">
+                        <i :class="weatherData.icon" class="text-3xl drop-shadow-sm transition-all duration-500" :style="{color: weatherData.iconColor}"></i>
+                        <div>
+                            <p class="text-sakura-text font-bold text-lg flex items-center gap-2">
+                                {{ weatherData.city }}
+                                <i class="fa-solid fa-chevron-down text-xs text-gray-400 transition-transform duration-300" :class="{'rotate-180': isWeatherExpanded}"></i>
+                            </p>
+                            <p class="text-xs text-gray-500">{{ weatherData.description }}</p>
+                        </div>
+                    </div>
+                    <div class="text-right">
+                        <p class="text-3xl font-bold text-sakura-text tracking-tight">{{ weatherData.temp }}<span class="text-lg align-top">°C</span></p>
+                        <p class="text-xs text-gray-500 font-medium">體感 {{ weatherData.apparentTemp }}°C</p>
+                    </div>
+                </div>
+
+                <div v-if="isWeatherExpanded" class="px-4 pb-4 animate-fade-in">
+                    <div class="grid grid-cols-4 gap-2 bg-white/60 rounded-xl p-3 backdrop-blur-sm shadow-inner">
+                        <div class="flex flex-col items-center justify-center p-1">
+                            <i class="fa-solid fa-droplet text-blue-400 text-sm mb-1"></i><span class="text-[10px] text-gray-400">濕度</span><span class="text-xs font-bold text-gray-600">{{ weatherData.humidity }}%</span>
+                        </div>
+                        <div class="flex flex-col items-center justify-center p-1">
+                            <i class="fa-solid fa-wind text-gray-400 text-sm mb-1"></i><span class="text-[10px] text-gray-400">風速</span><span class="text-xs font-bold text-gray-600">{{ weatherData.windSpeed }}m/s</span>
+                        </div>
+                        <div class="flex flex-col items-center justify-center p-1">
+                            <i class="fa-solid fa-umbrella text-purple-400 text-sm mb-1"></i><span class="text-[10px] text-gray-400">降雨</span><span class="text-xs font-bold text-gray-600">{{ weatherData.rain }}mm</span>
+                        </div>
+                        <div class="flex flex-col items-center justify-center p-1">
+                            <i class="fa-solid fa-sun text-orange-400 text-sm mb-1"></i><span class="text-[10px] text-gray-400">紫外線</span><span class="text-xs font-bold text-gray-600">{{ weatherData.uvIndex }}</span>
+                        </div>
+                    </div>
+                    <div class="mt-3 flex justify-between items-center px-4 text-xs text-gray-500 bg-white/40 rounded-lg py-2">
+                        <div class="flex items-center gap-2"><i class="fa-regular fa-sun text-orange-400"></i> 日出 {{ weatherData.sunrise }}</div>
+                        <div class="h-4 w-px bg-gray-300 opacity-50"></div>
+                         <div class="flex items-center gap-2"><i class="fa-regular fa-moon text-indigo-400"></i> 日落 {{ weatherData.sunset }}</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 日期選單 (置中) -->
+            <div class="flex overflow-x-auto no-scrollbar gap-3 mb-4 pb-2 justify-center">
+                <button 
+                    v-for="(day, index) in days" 
+                    :key="index"
+                    @click="selectedDate = day.dateStr"
+                    :class="['flex-shrink-0 flex flex-col items-center justify-center w-16 h-20 rounded-2xl transition-all duration-300 relative overflow-hidden', selectedDate === day.dateStr ? 'bg-sakura text-white shadow-soft transform scale-105' : 'bg-white text-gray-400 border border-gray-100']"
+                >
+                    <span class="text-lg font-bold z-10">{{ day.dayOfWeek }}</span>
+                    <span class="text-sm z-10">{{ day.displayDate }}</span>
+                    <span v-if="selectedDate === day.dateStr" class="absolute bottom-1 text-[10px] opacity-80 z-10">{{ day.mainCity }}</span>
+                </button>
+            </div>
+
+            <!-- 行程溫馨提醒 -->
+            <div class="bg-yellow-50 text-yellow-700 text-xs px-4 py-2 rounded-xl mb-4 flex items-center border border-yellow-100 mx-2 shadow-sm">
+                <i class="fa-solid fa-circle-exclamation mr-2 text-yellow-500"></i>
+                溫馨提醒：交通時間皆為預估，請保留彈性時間。
+            </div>
+
+            <!-- 行程列表 -->
+            <div class="space-y-4">
+                <div v-for="(item, index) in filteredItinerary" :key="item.id" class="relative pl-4 border-l-2 border-sakura-light">
+                    <!-- 行程卡片 -->
+                    <div 
+                        class="bg-white rounded-2xl p-4 shadow-card active:scale-[0.98] transition-transform relative group"
+                        :class="{'border-l-4 border-sakura': item.category !== 'flight', 'bg-blue-50 border-l-4 border-blue-400': item.category === 'flight'}"
+                    >
+                        <!-- 純瀏覽模式：移除編輯按鈕 -->
+                        <div class="absolute top-2 right-2 flex gap-2"></div>
+
+                        <div v-if="item.category === 'flight'">
+                             <div class="flex justify-between items-start mb-2">
+                                <span class="bg-blue-100 text-blue-600 text-xs px-2 py-1 rounded-full font-bold"><i class="fa-solid fa-plane-departure mr-1"></i>航班</span>
+                                <span class="text-xs text-gray-500 font-bold">{{ item.time }}</span>
+                            </div>
+                            <h3 class="font-bold text-gray-800 text-lg mb-1">{{ item.name }}</h3>
+                            <div class="text-sm text-gray-600 space-y-1"><p>{{ item.note }}</p></div>
+                        </div>
+
+                        <div v-else>
+                            <div class="flex justify-between items-start mb-1">
+                                <!-- 分類與交通時間 -->
+                                <div class="flex items-center gap-2 mb-2 flex-wrap">
+                                    <span class="text-xs px-2 py-1 rounded-full font-bold inline-block" :class="getCategoryColor(item.category)">{{ getCategoryLabel(item.category) }}</span>
+                                    
+                                    <span v-if="index > 0" class="text-[10px] text-gray-400 flex items-center bg-gray-50 px-2 py-1 rounded-full border border-gray-100">
+                                        <i :class="getTransportIcon(item.transportType)" class="mr-1 text-sakura-dark"></i>約 {{ item.travelTime }} 分
+                                    </span>
+                                    <span v-else-if="index === 0 && selectedDate !== '2026-04-02'" class="text-[10px] text-gray-400 flex items-center bg-gray-50 px-2 py-1 rounded-full border border-gray-100">
+                                        <i class="fa-solid fa-hotel mr-1 text-sakura-dark"></i>飯店出發 20分
+                                    </span>
+                                </div>
+
+                                <span class="text-sm font-black text-sakura-text bg-sakura-light px-2 py-1 rounded-lg whitespace-nowrap ml-2">{{ item.time }}</span>
+                            </div>
+                            
+                            <h3 @click="openMap(item.name)" class="font-bold text-gray-800 text-lg mb-2 flex items-center gap-2 cursor-pointer hover:text-sakura-dark">
+                                {{ item.name }} <i class="fa-solid fa-location-arrow text-xs text-sakura"></i>
+                            </h3>
+
+                            <div class="space-y-2 text-sm text-gray-600">
+                                <div class="flex flex-wrap gap-3 text-xs">
+                                    <p v-if="item.category !== 'other' && item.category !== 'accommodation' && item.openHours" class="flex items-center">
+                                        <i class="fa-regular fa-clock w-4 text-center text-gray-400 mr-1"></i> {{ item.openHours }}
+                                    </p>
+                                    <p v-if="item.category === 'attraction' && item.ticket" class="flex items-center">
+                                        <i class="fa-solid fa-ticket w-4 text-center text-yellow-500 mr-1"></i> {{ item.ticket }}
+                                    </p>
+                                </div>
+
+                                <div v-if="item.description" class="text-xs bg-gray-50 p-3 rounded-lg border border-gray-100 leading-relaxed text-gray-500">
+                                    <p style="white-space: pre-line;">{{ item.description }}</p>
+                                </div>
+
+                                <p v-if="item.note" class="text-xs text-sakura-dark mt-1 flex items-start">
+                                    <i class="fa-solid fa-circle-exclamation w-4 mt-0.5 mr-1"></i> {{ item.note }}
+                                </p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                
+                <div v-if="filteredItinerary.length === 0" class="text-center py-10 text-gray-400">
+                    <i class="fa-solid fa-mug-hot text-4xl mb-3 opacity-50"></i>
+                    <p>本日尚無行程</p>
+                </div>
+            </div>
+        </div>
+
+
+        <!-- === TAB 2: 資訊 === -->
+        <div v-if="currentTab === 'info'" class="space-y-6 pb-20">
+            <!-- 匯率換算 -->
+            <div class="bg-white rounded-2xl p-5 shadow-card">
+                <h3 class="font-bold text-sakura-text mb-4 border-b pb-2 flex justify-between items-center">
+                    <span><i class="fa-solid fa-coins mr-2 text-yellow-500"></i>匯率換算</span>
+                    <span class="text-xs text-gray-400 font-normal">更新: {{ today }}</span>
+                </h3>
+                <div class="flex items-center gap-4">
+                    <div class="flex-1">
+                        <label class="text-xs text-gray-500 mb-1 block">日幣 (JPY)</label>
+                        <input type="number" v-model="exchange.jpy" @input="calcTwd" class="w-full bg-gray-50 rounded-xl p-3 outline-none focus:ring-2 focus:ring-sakura" placeholder="¥">
+                    </div>
+                    <i class="fa-solid fa-arrow-right-arrow-left text-gray-300"></i>
+                    <div class="flex-1">
+                        <label class="text-xs text-gray-500 mb-1 block">台幣 (TWD)</label>
+                        <input type="number" v-model="exchange.twd" readonly class="w-full bg-sakura-light rounded-xl p-3 font-bold text-sakura-text" placeholder="NT$">
+                    </div>
+                </div>
+            </div>
+
+            <!-- 航班資訊 -->
+            <div class="bg-white rounded-2xl p-5 shadow-card">
+                <h3 class="font-bold text-sakura-text mb-4 border-b pb-2"><i class="fa-solid fa-plane mr-2 text-blue-400"></i>航班資訊</h3>
+                
+                <!-- 去程卡片 -->
+                <div class="mb-4 bg-blue-50 rounded-xl p-4 border border-blue-100 relative overflow-hidden">
+                    <div class="absolute top-0 right-0 bg-blue-500 text-white text-xs px-3 py-1 rounded-bl-xl font-bold tracking-wider">去程</div>
+                    
+                    <div class="flex items-center gap-2 mb-4">
+                        <span class="font-black text-xl text-gray-800 tracking-wide">IT-284</span>
+                        <span class="text-[10px] text-blue-600 bg-white px-2 py-0.5 rounded-full border border-blue-100 font-bold">台灣虎航</span>
+                    </div>
+
+                    <div class="flex justify-between items-center text-center mb-4 relative z-10">
+                        <div class="text-left">
+                            <div class="text-3xl font-black text-gray-800 leading-none">07:00</div>
+                            <div class="text-sm font-bold text-gray-600 mt-1">KHH 高雄</div>
+                            <div class="text-[10px] text-gray-400 mt-0.5 bg-white/60 inline-block px-1 rounded">國際航廈</div>
+                        </div>
+                        
+                        <div class="flex flex-col items-center w-1/3 px-2">
+                            <span class="text-[10px] text-gray-400 mb-2 font-bold">2h 55m</span>
+                            <div class="w-full h-0.5 bg-gray-300 relative flex items-center justify-center">
+                                <i class="fa-solid fa-plane text-blue-400 text-sm absolute bg-blue-50 px-1 rotate-90"></i>
+                            </div>
+                            <span class="text-[10px] text-blue-400 mt-1">直飛</span>
+                        </div>
+
+                        <div class="text-right">
+                            <div class="text-3xl font-black text-gray-800 leading-none">10:55</div>
+                            <div class="text-sm font-bold text-gray-600 mt-1">KIX 關西</div>
+                            <div class="text-[10px] text-gray-400 mt-0.5 bg-white/60 inline-block px-1 rounded">第一航廈</div>
+                        </div>
+                    </div>
+
+                    <!-- 建議報到時間 (去程) -->
+                    <div class="text-center mb-3">
+                        <span class="text-xs font-bold text-blue-600 bg-white border border-blue-200 px-3 py-1 rounded-full shadow-sm">
+                            <i class="fa-solid fa-user-clock mr-1"></i>建議報到：05:00
+                        </span>
+                    </div>
+
+                    <div class="flex justify-between items-center text-xs text-gray-500 border-t border-blue-200/50 pt-3 mt-2">
+                        <span class="flex items-center"><i class="fa-regular fa-calendar-check mr-1.5 text-blue-400"></i>2026/04/02 (週四)</span>
+                        <span class="flex items-center">
+                            <i class="fa-solid fa-suitcase-rolling mr-1 text-blue-400"></i>20kg
+                            <span class="mx-1 text-blue-200">|</span>
+                            <i class="fa-solid fa-briefcase mr-1 text-blue-400"></i>10kg
+                        </span>
+                    </div>
+                </div>
+
+                <!-- 回程卡片 -->
+                <div class="bg-sakura-light/40 rounded-xl p-4 border border-sakura-light relative overflow-hidden">
+                    <div class="absolute top-0 right-0 bg-sakura text-white text-xs px-3 py-1 rounded-bl-xl font-bold tracking-wider">回程</div>
+                    
+                    <div class="flex items-center gap-2 mb-4">
+                        <span class="font-black text-xl text-gray-800 tracking-wide">IT-285</span>
+                        <span class="text-[10px] text-sakura-dark bg-white px-2 py-0.5 rounded-full border border-sakura-light font-bold">台灣虎航</span>
+                    </div>
+
+                    <div class="flex justify-between items-center text-center mb-4 relative z-10">
+                        <div class="text-left">
+                            <div class="text-3xl font-black text-gray-800 leading-none">12:00</div>
+                            <div class="text-sm font-bold text-gray-600 mt-1">KIX 關西</div>
+                            <div class="text-[10px] text-gray-400 mt-0.5 bg-white/60 inline-block px-1 rounded">第一航廈</div>
+                        </div>
+                        
+                        <div class="flex flex-col items-center w-1/3 px-2">
+                            <span class="text-[10px] text-gray-400 mb-2 font-bold">3h 0m</span>
+                            <div class="w-full h-0.5 bg-gray-300 relative flex items-center justify-center">
+                                <i class="fa-solid fa-plane text-sakura text-sm absolute bg-sakura-light/40 px-1 rotate-90"></i>
+                            </div>
+                            <span class="text-[10px] text-sakura mt-1">直飛</span>
+                        </div>
+
+                        <div class="text-right">
+                            <div class="text-3xl font-black text-gray-800 leading-none">14:00</div>
+                            <div class="text-sm font-bold text-gray-600 mt-1">KHH 高雄</div>
+                            <div class="text-[10px] text-gray-400 mt-0.5 bg-white/60 inline-block px-1 rounded">國際航廈</div>
+                        </div>
+                    </div>
+
+                    <!-- 建議報到時間 (回程) -->
+                    <div class="text-center mb-3">
+                        <span class="text-xs font-bold text-sakura-text bg-white border border-sakura-light px-3 py-1 rounded-full shadow-sm">
+                            <i class="fa-solid fa-user-clock mr-1 text-sakura"></i>建議報到：10:00
+                        </span>
+                    </div>
+
+                    <div class="flex justify-between items-center text-xs text-gray-500 border-t border-sakura-light pt-3 mt-2">
+                        <span class="flex items-center"><i class="fa-regular fa-calendar-check mr-1.5 text-sakura"></i>2026/04/06 (週一)</span>
+                        <span class="flex items-center">
+                            <i class="fa-solid fa-suitcase-rolling mr-1 text-sakura"></i>25kg
+                            <span class="mx-1 text-sakura-light">|</span>
+                            <i class="fa-solid fa-briefcase mr-1 text-sakura"></i>10kg
+                        </span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 住宿資訊 -->
+            <div class="bg-white rounded-2xl p-5 shadow-card">
+                 <h3 class="font-bold text-sakura-text mb-4 border-b pb-2"><i class="fa-solid fa-bed mr-2 text-purple-400"></i>住宿資訊</h3>
+                 <h4 class="font-bold text-lg mb-1">東急 STAY 大阪本町</h4>
+                 <div class="flex gap-2 mb-3">
+                     <a href="https://www.google.com/maps/search/?api=1&query=東急STAY大阪本町" target="_blank" class="flex-1 bg-sakura text-white py-2 rounded-xl text-center text-sm shadow-md active:scale-95 transition-transform"><i class="fa-solid fa-location-dot mr-1"></i> 導航</a>
+                     <a href="tel:+81612345678" class="flex-1 bg-gray-100 text-gray-600 py-2 rounded-xl text-center text-sm active:scale-95 transition-transform"><i class="fa-solid fa-phone mr-1"></i> 電話</a>
+                 </div>
+                 <p class="text-xs text-gray-400">大阪府大阪市中央區久太郎町 2-4-24</p>
+            </div>
+            
+            <!-- [更新] 旅行溫馨提醒 -->
+            <div class="bg-white rounded-2xl p-5 shadow-card border-l-4 border-yellow-400">
+                <h3 class="font-bold text-gray-700 mb-3"><i class="fa-solid fa-lightbulb text-yellow-400 mr-2"></i>旅行溫馨提醒</h3>
+                <ul class="text-xs text-gray-600 space-y-2 list-disc pl-4">
+                    <li><b>注意事項</b>：
+                        <ol class="list-decimal pl-4 mt-1 space-y-1 text-gray-500">
+                            <li>行程含SIM卡，不用再另外購買。</li>
+                            <li>自由行每日約為20000步以上，大家一起加油~回飯店休息後別忘了讓腳好好休息唷！</li>
+                            <li>個人藥品請務必記得攜帶。</li>
+                        </ol>
+                    </li>
+                    <li><b>護照與簽證</b>：請確認護照有效期超過 6 個月，並事先填寫 Visit Japan Web。</li>
+                    <li><b>電壓與插座</b>：日本電壓為 100V，插座為雙孔扁平（與台灣相同），通常不需轉接頭。</li>
+                    <li><b>禮儀</b>：電車內請保持安靜，手機調成靜音。走路請靠左側通行（大阪部分手扶梯靠右，依循前人即可）。</li>
+                    <li><b>小費</b>：日本無小費文化，服務費通常已包含在帳單內。</li>
+                    <li><b>垃圾</b>：街上垃圾桶很少，請隨身攜帶塑膠袋裝垃圾，回飯店再丟。</li>
+                </ul>
+            </div>
+
+            <!-- [新增] 重置行程資料按鈕 -->
+            <div class="mt-6 text-center">
+                <button @click="resetToDefaultItinerary" class="bg-gray-100 text-gray-500 text-xs px-4 py-2 rounded-full hover:bg-gray-200 transition-colors">
+                    <i class="fa-solid fa-rotate-right mr-1"></i> 重置並載入預設行程 (如果行程不見請按此)
+                </button>
+            </div>
+        </div>
+
+        <!-- === TAB 3: 購物清單 (新增成員過濾) === -->
+        <div v-if="currentTab === 'shopping'">
+            
+            <!-- 成員過濾器 (改用 shoppingTravelers，排除公費) -->
+            <div class="flex gap-2 overflow-x-auto no-scrollbar mb-4 px-1">
+                <button 
+                    v-for="traveler in shoppingTravelers" 
+                    :key="traveler"
+                    @click="currentMemberFilter = (currentMemberFilter === traveler ? null : traveler)"
+                    :class="[
+                        'px-4 py-2 rounded-full text-sm font-bold whitespace-nowrap transition-colors border',
+                        (currentMemberFilter === traveler) ? 'bg-sakura text-white border-sakura shadow-md' : 'bg-white text-gray-500 border-gray-200'
+                    ]"
+                >
+                    <span v-if="!currentMemberFilter && traveler === '全部'">全部</span>
+                    <span v-else>{{ traveler }}</span>
+                </button>
+                <button @click="currentMemberFilter = null" :class="['px-4 py-2 rounded-full text-sm font-bold whitespace-nowrap transition-colors border', !currentMemberFilter ? 'bg-sakura text-white border-sakura shadow-md' : 'bg-white text-gray-500 border-gray-200']">全部</button>
+            </div>
+
+            <!-- 購物溫馨提醒 -->
+            <div class="bg-pink-50 text-pink-700 text-xs px-4 py-2 rounded-xl mb-4 flex items-center border border-pink-100 mx-2 shadow-sm animate-pulse">
+                <i class="fa-solid fa-wallet mr-2 text-pink-500"></i>
+                溫馨提醒：日本是免稅不是免費唷~ 請理性購物 (笑)
+            </div>
+
+            <div class="grid grid-cols-2 gap-4">
+                <div v-for="(item, index) in filteredShoppingList" :key="index" class="bg-white rounded-2xl overflow-hidden shadow-card relative group">
+                    <div class="h-32 bg-gray-100 relative overflow-hidden">
+                        <img v-if="item.image" :src="item.image" class="w-full h-full object-cover">
+                        <div v-else class="w-full h-full flex items-center justify-center text-gray-300"><i class="fa-solid fa-image text-3xl"></i></div>
+                         <button @click="deleteShoppingItem(index)" class="absolute top-1 right-1 bg-white/80 w-6 h-6 rounded-full text-red-400 text-xs flex items-center justify-center shadow-sm"><i class="fa-solid fa-xmark"></i></button>
+                         <!-- 顯示擁有者標籤 -->
+                         <span class="absolute bottom-1 left-1 bg-black/50 text-white text-[10px] px-2 py-0.5 rounded-full backdrop-blur-sm">{{ item.owner || '未指定' }}</span>
+                    </div>
+                    <div class="p-3">
+                        <h4 class="font-bold text-gray-700 text-sm truncate">{{ item.name }}</h4>
+                        <div class="flex items-center gap-1 mt-2">
+                             <input type="checkbox" v-model="item.bought" class="accent-sakura w-4 h-4 rounded-full">
+                             <span class="text-xs text-gray-500" :class="{'line-through': item.bought}">已購買</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+             <div v-if="filteredShoppingList.length === 0" class="text-center py-10 text-gray-400"><i class="fa-solid fa-basket-shopping text-4xl mb-3 opacity-50"></i><p>還沒有相關紀錄喔</p></div>
+            <button @click="openModal('shopping')" class="fixed bottom-24 right-6 w-14 h-14 bg-sakura text-white rounded-full shadow-lg flex items-center justify-center text-2xl hover:bg-sakura-dark transition-colors z-20"><i class="fa-solid fa-plus"></i></button>
+        </div>
+
+        <!-- === TAB 4: 花費 (新增成員過濾) === -->
+        <div v-if="currentTab === 'expense'">
+            
+            <!-- 成員過濾器 -->
+            <div class="flex gap-2 overflow-x-auto no-scrollbar mb-4 px-1">
+                <button 
+                    v-for="traveler in travelers" 
+                    :key="traveler"
+                    @click="currentMemberFilter = traveler"
+                    :class="[
+                        'px-4 py-2 rounded-full text-sm font-bold whitespace-nowrap transition-colors border',
+                        (currentMemberFilter === traveler) ? 'bg-sakura text-white border-sakura shadow-md' : 'bg-white text-gray-500 border-gray-200'
+                    ]"
+                >
+                    {{ traveler }}
+                </button>
+                 <button @click="currentMemberFilter = null" :class="['px-4 py-2 rounded-full text-sm font-bold whitespace-nowrap transition-colors border', !currentMemberFilter ? 'bg-sakura text-white border-sakura shadow-md' : 'bg-white text-gray-500 border-gray-200']">全部</button>
+            </div>
+
+            <div class="bg-gradient-to-r from-sakura to-sakura-dark rounded-2xl p-6 text-white shadow-soft mb-6 text-center transition-all duration-300">
+                <p class="text-sm opacity-90 mb-1 flex items-center justify-center gap-2">
+                    <i class="fa-solid fa-user-tag text-xs"></i> 
+                    {{ currentMemberFilter ? currentMemberFilter + ' 的花費' : '目前總花費' }} (JPY)
+                </p>
+                <h2 class="text-4xl font-bold font-mono">¥ {{ filteredTotalExpense.toLocaleString() }}</h2>
+                <p class="text-xs opacity-70 mt-2">約 TWD {{ Math.round(filteredTotalExpense * 0.218).toLocaleString() }}</p>
+            </div>
+
+            <div class="bg-white rounded-t-2xl shadow-card min-h-[300px]">
+                <div v-for="(item, index) in filteredExpenses" :key="index" class="p-4 border-b border-gray-50 flex justify-between items-center">
+                    <div class="flex items-center gap-3">
+                        <div class="w-10 h-10 rounded-full bg-gray-50 flex items-center justify-center text-lg"><i :class="getExpenseIcon(item.category)" class="text-sakura-dark"></i></div>
+                        <div>
+                            <h4 class="font-bold text-gray-800">{{ item.name }}</h4>
+                            <p class="text-xs text-gray-400">
+                                {{ item.date }} · {{ item.method }} 
+                                <span class="ml-1 bg-gray-100 text-gray-500 px-1.5 rounded text-[10px]">{{ item.owner || '未指定' }}</span>
+                            </p>
+                        </div>
+                    </div>
+                    <div class="text-right"><p class="font-bold text-gray-800 font-mono">¥{{ Number(item.amount).toLocaleString() }}</p><button @click="deleteExpense(index)" class="text-xs text-red-300 mt-1">刪除</button></div>
+                </div>
+                <div v-if="filteredExpenses.length === 0" class="text-center py-8 text-gray-400 text-sm">此分類下無紀錄</div>
+            </div>
+            <button @click="openModal('expense')" class="fixed bottom-24 right-6 w-14 h-14 bg-sakura text-white rounded-full shadow-lg flex items-center justify-center text-2xl hover:bg-sakura-dark transition-colors z-20"><i class="fa-solid fa-plus"></i></button>
+        </div>
+
+    </main>
+
+    <!-- 底部導航 -->
+    <nav class="fixed bottom-0 left-0 right-0 bg-white border-t border-gray-100 flex justify-around items-center h-20 px-2 pb-2 rounded-t-[20px] shadow-[0_-5px_20px_rgba(0,0,0,0.03)] z-40 max-w-[480px] mx-auto">
+        <button v-for="tab in tabs" :key="tab.id" @click="currentTab = tab.id" class="flex flex-col items-center justify-center w-16 h-16 transition-all">
+            <div class="w-10 h-6 flex items-center justify-center rounded-full mb-1 transition-all" :class="currentTab === tab.id ? 'bg-sakura-light text-sakura-dark' : 'text-gray-400'"><i :class="tab.icon" class="text-lg"></i></div>
+            <span class="text-[10px] font-bold transition-all" :class="currentTab === tab.id ? 'text-sakura-text' : 'text-gray-400'">{{ tab.name }}</span>
+        </button>
+    </nav>
+
+    <!-- Modal -->
+    <div v-if="modal.show" class="fixed inset-0 bg-black/50 z-50 flex items-end sm:items-center justify-center animate-fade-in">
+        <div class="bg-white w-full max-w-[480px] rounded-t-[20px] sm:rounded-2xl p-6 shadow-2xl animate-slide-up max-h-[90vh] overflow-y-auto">
+            <div class="flex justify-between items-center mb-6"><h3 class="text-xl font-bold text-sakura-text">{{ modal.title }}</h3><button @click="closeModal" class="text-gray-400 hover:text-gray-600"><i class="fa-solid fa-xmark text-xl"></i></button></div>
+            
+            <div v-if="modal.type === 'itinerary'" class="space-y-4">
+                <div><label class="block text-xs font-bold text-gray-500 mb-1">分類</label><select v-model="formData.category" class="w-full bg-gray-50 rounded-xl p-3"><option value="attraction">景點</option><option value="food">美食</option><option value="shopping">購物</option><option value="accommodation">住宿</option><option value="flight">航班</option><option value="other">其他</option></select></div>
+                <div><label class="block text-xs font-bold text-gray-500 mb-1">名稱</label><input type="text" v-model="formData.name" class="w-full bg-gray-50 rounded-xl p-3 border focus:border-sakura outline-none"></div>
+                <div class="flex gap-3"><div class="flex-1"><label class="block text-xs font-bold text-gray-500 mb-1">時間</label><input type="time" v-model="formData.time" class="w-full bg-gray-50 rounded-xl p-3 border outline-none"></div><div class="flex-1"><label class="block text-xs font-bold text-gray-500 mb-1">交通時間(分)</label><input type="number" v-model="formData.travelTime" class="w-full bg-gray-50 rounded-xl p-3 border outline-none" placeholder="30"></div></div>
+                <div><label class="block text-xs font-bold text-gray-500 mb-1">交通方式</label><select v-model="formData.transportType" class="w-full bg-gray-50 rounded-xl p-3"><option value="walk">步行</option><option value="transit">大眾運輸</option></select></div>
+                <div v-if="['attraction', 'food', 'shopping'].includes(formData.category)"><label class="block text-xs font-bold text-gray-500 mb-1">營業時間</label><input type="text" v-model="formData.openHours" class="w-full bg-gray-50 rounded-xl p-3 border outline-none" placeholder="09:00 - 20:00"></div>
+                <div v-if="formData.category === 'attraction'"><label class="block text-xs font-bold text-gray-500 mb-1">門票資訊</label><input type="text" v-model="formData.ticket" class="w-full bg-gray-50 rounded-xl p-3 border outline-none" placeholder="¥1000"></div>
+                <div><label class="block text-xs font-bold text-gray-500 mb-1">備註</label><textarea v-model="formData.note" class="w-full bg-gray-50 rounded-xl p-3 border outline-none h-20"></textarea></div>
+                <div v-if="modal.isEdit" class="pt-2"><button @click="confirmDeleteItinerary" class="w-full py-3 text-red-400 text-sm font-bold border border-red-100 rounded-xl hover:bg-red-50">刪除此行程</button></div>
+            </div>
+
+            <div v-if="modal.type === 'shopping'" class="space-y-4">
+                <!-- 誰的清單 (改用 shoppingTravelers，排除公費) -->
+                <div><label class="block text-xs font-bold text-gray-500 mb-1">是誰要買的？</label><select v-model="formData.owner" class="w-full bg-blue-50 text-blue-800 font-bold rounded-xl p-3 border-blue-200"><option v-for="t in shoppingTravelers" :value="t">{{ t }}</option></select></div>
+                <div><label class="block text-xs font-bold text-gray-500 mb-1">商品名稱</label><input type="text" v-model="formData.name" class="w-full bg-gray-50 rounded-xl p-3 border focus:border-sakura outline-none"></div>
+                <div><label class="block text-xs font-bold text-gray-500 mb-1">圖片</label><div class="relative w-full h-32 bg-gray-100 rounded-xl flex items-center justify-center border-2 border-dashed border-gray-300 overflow-hidden"><input type="file" @change="handleImageUpload" class="absolute inset-0 opacity-0 cursor-pointer"><img v-if="formData.image" :src="formData.image" class="w-full h-full object-cover"><div v-else class="text-center text-gray-400"><i class="fa-solid fa-camera mb-1"></i><p class="text-xs">點擊上傳圖片</p></div></div></div>
+            </div>
+
+            <div v-if="modal.type === 'expense'" class="space-y-4">
+                <!-- 誰付錢 -->
+                <div><label class="block text-xs font-bold text-gray-500 mb-1">是誰付的錢？</label><select v-model="formData.owner" class="w-full bg-blue-50 text-blue-800 font-bold rounded-xl p-3 border-blue-200"><option v-for="t in travelers" :value="t">{{ t }}</option></select></div>
+                <div><label class="block text-xs font-bold text-gray-500 mb-1">日期</label><select v-model="formData.date" class="w-full bg-gray-50 rounded-xl p-3"><option v-for="day in days" :value="day.dateStr">{{ day.displayDate }}</option></select></div>
+                <div><label class="block text-xs font-bold text-gray-500 mb-1">類別</label><select v-model="formData.category" class="w-full bg-gray-50 rounded-xl p-3"><option value="transport">交通</option><option value="food">飲食</option><option value="accommodation">住宿</option><option value="ticket">門票</option><option value="shopping">購物</option><option value="other">其他</option></select></div>
+                <div><label class="block text-xs font-bold text-gray-500 mb-1">名稱</label><input type="text" v-model="formData.name" class="w-full bg-gray-50 rounded-xl p-3 border focus:border-sakura outline-none"></div>
+                <div><label class="block text-xs font-bold text-gray-500 mb-1">金額 (JPY)</label><input type="number" v-model="formData.amount" class="w-full bg-gray-50 rounded-xl p-3 border focus:border-sakura outline-none"></div>
+                <div><label class="block text-xs font-bold text-gray-500 mb-1">付款方式</label><div class="flex gap-2"><label class="flex-1 bg-gray-50 p-3 rounded-xl flex items-center justify-center gap-2 cursor-pointer has-[:checked]:bg-sakura-light has-[:checked]:text-sakura-dark"><input type="radio" v-model="formData.method" value="現金" class="hidden"><i class="fa-solid fa-coins"></i> 現金</label><label class="flex-1 bg-gray-50 p-3 rounded-xl flex items-center justify-center gap-2 cursor-pointer has-[:checked]:bg-sakura-light has-[:checked]:text-sakura-dark"><input type="radio" v-model="formData.method" value="信用卡" class="hidden"><i class="fa-solid fa-credit-card"></i> 信用卡</label></div></div>
+            </div>
+
+            <button @click="submitForm" class="w-full bg-sakura text-white font-bold py-4 rounded-xl mt-6 shadow-soft hover:bg-sakura-dark transition-colors">{{ modal.isEdit ? '儲存變更' : '新增' }}</button>
+        </div>
+    </div>
+</div>
+
+<script>
+    const { createApp, ref, computed, reactive, onMounted, watch } = Vue;
+
+    createApp({
+        setup() {
+            const currentTab = ref('itinerary');
+            const tabs = [
+                { id: 'itinerary', name: '行程表', icon: 'fa-solid fa-map-location-dot' },
+                { id: 'info', name: '資訊', icon: 'fa-solid fa-circle-info' },
+                { id: 'shopping', name: '購物清單', icon: 'fa-solid fa-basket-shopping' },
+                { id: 'expense', name: '花費', icon: 'fa-solid fa-yen-sign' },
+            ];
+
+            // === 橫幅圖片邏輯 (新增) ===
+            // 使用穩定的 Unsplash 圖片作為預設值，避免 Drive 連結失效
+            const defaultBanner = 'https://images.unsplash.com/photo-1522383225653-ed111181a951?q=80&w=1920&auto=format&fit=crop';
+            const bannerImage = ref(localStorage.getItem('sakura_banner_image') || defaultBanner);
+
+            const handleBannerUpload = (e) => {
+                const file = e.target.files[0];
+                if (!file) return;
+                
+                // 檢查檔案大小 (2MB)
+                if (file.size > 2 * 1024 * 1024) {
+                    alert('圖片太大囉！建議使用 2MB 以下的圖片，以免瀏覽器存不下。');
+                    return;
+                }
+
+                const reader = new FileReader();
+                reader.onload = (e) => {
+                    bannerImage.value = e.target.result;
+                    try {
+                        localStorage.setItem('sakura_banner_image', e.target.result);
+                    } catch (err) {
+                        alert('圖片儲存失敗 (可能是容量已滿)，但本次瀏覽仍有效。');
+                    }
+                };
+                reader.readAsDataURL(file);
+            };
+
+            // 處理圖片載入錯誤 (例如 Drive 連結失效時自動切回預設圖)
+            const handleImageError = () => {
+                console.warn('Banner image failed to load, reverting to default.');
+                bannerImage.value = defaultBanner;
+            };
+
+            // === 倒數計時邏輯 (新增) ===
+            const tripStartDate = new Date('2026-04-02T00:00:00');
+            const daysUntilTrip = computed(() => {
+                const now = new Date();
+                // 只比較日期，忽略時間
+                const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+                const start = new Date(tripStartDate.getFullYear(), tripStartDate.getMonth(), tripStartDate.getDate());
+                
+                const diffTime = start - today;
+                const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+                return diffDays;
+            });
+
+            // === 核心修改：旅伴成員設定 ===
+            const travelers = ref(['公費', '翔', '倫', '茹', '萍']); 
+            const shoppingTravelers = computed(() => travelers.value.filter(t => t !== '公費')); // 購物專用名單(排除公費)
+            const currentMemberFilter = ref(null); // null 代表顯示全部
+
+            // === 核心修改：日期資料 (包含多個地點設定) ===
+            const days = [
+                { 
+                    dateStr: '2026-04-02', displayDate: '4/2', dayOfWeek: '週四', 
+                    mainCity: '大阪市',
+                    locations: [
+                        { name: '大阪市', lat: 34.6937, lng: 135.5023 }
+                    ]
+                },
+                { 
+                    dateStr: '2026-04-03', displayDate: '4/3', dayOfWeek: '週五', 
+                    mainCity: '奈良/京都',
+                    locations: [
+                        { name: '大阪市', lat: 34.6937, lng: 135.5023 },
+                        { name: '奈良市', lat: 34.6851, lng: 135.8048 },
+                        { name: '京都市', lat: 35.0116, lng: 135.7681 }
+                    ]
+                },
+                { 
+                    dateStr: '2026-04-04', displayDate: '4/4', dayOfWeek: '週六', 
+                    mainCity: '京都市',
+                    locations: [
+                        { name: '京都市', lat: 35.0116, lng: 135.7681 },
+                        { name: '大阪市', lat: 34.6937, lng: 135.5023 }
+                    ]
+                },
+                { 
+                    dateStr: '2026-04-05', displayDate: '4/5', dayOfWeek: '週日', 
+                    mainCity: '大阪市',
+                    locations: [
+                        { name: '大阪市', lat: 34.6937, lng: 135.5023 }
+                    ]
+                },
+                { 
+                    dateStr: '2026-04-06', displayDate: '4/6', dayOfWeek: '週一', 
+                    mainCity: '關西機場',
+                    locations: [
+                        { name: '大阪市', lat: 34.6937, lng: 135.5023 },
+                        { name: '泉佐野市(機場)', lat: 34.4320, lng: 135.2304 }
+                    ]
+                },
+            ];
+            const selectedDate = ref('2026-04-02');
+
+            // === 天氣邏輯 ===
+            const isWeatherExpanded = ref(false);
+            const weatherLoading = ref(true);
+            const toggleWeather = () => isWeatherExpanded.value = !isWeatherExpanded.value;
+            
+            const weatherData = reactive({
+                temp: '--', apparentTemp: '--', humidity: '--', windSpeed: '--', rain: '--', uvIndex: '--', 
+                sunrise: '--:--', sunset: '--:--', description: '載入中...', icon: 'fa-solid fa-spinner', iconColor: '#ccc', city: '大阪市'
+            });
+
+            // 計算當前日期的所有可選城市
+            const currentDayCities = computed(() => {
+                const day = days.find(d => d.dateStr === selectedDate.value);
+                return day ? day.locations : [];
+            });
+
+            // 切換天氣城市
+            const changeWeatherCity = (city) => {
+                fetchWeather(city.lat, city.lng, city.name);
+            };
+
+            const fetchWeather = async (lat, lng, cityName) => {
+                weatherLoading.value = true;
+                weatherData.city = cityName;
+                try {
+                    const response = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lng}&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,weather_code,wind_speed_10m&daily=sunrise,sunset&timezone=Asia%2FTokyo`);
+                    const data = await response.json();
+                    
+                    if (!data.current) throw new Error("No data");
+                    const current = data.current;
+                    const daily = data.daily;
+
+                    weatherData.temp = Math.round(current.temperature_2m);
+                    weatherData.apparentTemp = Math.round(current.apparent_temperature);
+                    weatherData.humidity = current.relative_humidity_2m;
+                    weatherData.windSpeed = current.wind_speed_10m;
+                    weatherData.rain = current.precipitation;
+                    
+                    const wInfo = getWeatherInfo(current.weather_code, current.is_day === 1);
+                    weatherData.description = wInfo.desc;
+                    weatherData.icon = wInfo.icon;
+                    weatherData.iconColor = wInfo.color;
+                    
+                    if (daily && daily.sunrise.length > 0) {
+                        weatherData.sunrise = daily.sunrise[0].split('T')[1];
+                        weatherData.sunset = daily.sunset[0].split('T')[1];
+                    }
+                    weatherData.uvIndex = (current.is_day === 1 && current.weather_code <= 2) ? '高' : '低';
+
+                } catch (error) {
+                    console.warn("Weather API access failed (likely due to network restrictions). Using fallback data.");
+                    
+                    // Fallback data
+                    weatherData.temp = 18;
+                    weatherData.apparentTemp = 16;
+                    weatherData.humidity = 45;
+                    weatherData.windSpeed = 3;
+                    weatherData.rain = 0;
+                    weatherData.description = "晴朗 (模擬)";
+                    weatherData.icon = "fa-solid fa-sun";
+                    weatherData.iconColor = "#fbbf24";
+                    weatherData.uvIndex = "中";
+                    weatherData.sunrise = "05:42";
+                    weatherData.sunset = "18:15";
+                } finally {
+                    setTimeout(() => { weatherLoading.value = false; }, 300);
+                }
+            };
+
+            const getWeatherInfo = (code, isDay) => {
+                if (code === 0) return { desc: '晴朗', icon: isDay ? 'fa-solid fa-sun' : 'fa-solid fa-moon', color: isDay ? '#fbbf24' : '#fbbf24' };
+                if (code === 1) return { desc: '大致晴朗', icon: isDay ? 'fa-solid fa-cloud-sun' : 'fa-solid fa-cloud-moon', color: '#fbbf24' };
+                if (code === 2) return { desc: '多雲', icon: 'fa-solid fa-cloud', color: '#9ca3af' };
+                if (code === 3) return { desc: '陰天', icon: 'fa-solid fa-cloud', color: '#6b7280' };
+                if (code >= 45 && code <= 48) return { desc: '有霧', icon: 'fa-solid fa-smog', color: '#9ca3af' };
+                if (code >= 51 && code <= 55) return { desc: '毛毛雨', icon: 'fa-solid fa-cloud-rain', color: '#60a5fa' };
+                if (code >= 61 && code <= 67) return { desc: '下雨', icon: 'fa-solid fa-umbrella', color: '#3b82f6' };
+                if (code >= 71 && code <= 77) return { desc: '下雪', icon: 'fa-regular fa-snowflake', color: '#93c5fd' };
+                if (code >= 80 && code <= 82) return { desc: '陣雨', icon: 'fa-solid fa-cloud-showers-heavy', color: '#2563eb' };
+                if (code >= 95) return { desc: '雷雨', icon: 'fa-solid fa-bolt', color: '#eab308' };
+                return { desc: '未知', icon: 'fa-solid fa-circle-question', color: '#ccc' };
+            };
+
+            watch(selectedDate, (newDate) => {
+                const dayInfo = days.find(d => d.dateStr === newDate);
+                if (dayInfo && dayInfo.locations.length > 0) {
+                    // 切換日期時，預設抓取該日的第一個地點天氣
+                    changeWeatherCity(dayInfo.locations[0]);
+                }
+            });
+
+            onMounted(() => {
+                const dayInfo = days.find(d => d.dateStr === selectedDate.value);
+                if (dayInfo && dayInfo.locations.length > 0) {
+                    changeWeatherCity(dayInfo.locations[0]);
+                }
+            });
+
+            // === 其他功能保持不變 ===
+            // 4/2 & 4/3 的詳細行程資料
+            const fullItineraryData = [
+                // === 4/2 (四) ===
+                {
+                    id: 1,
+                    date: '2026-04-02',
+                    category: 'flight',
+                    name: '航班 IT-284 KHH->KIX',
+                    time: '07:00',
+                    travelTime: 0,
+                    transportType: 'flight',
+                    note: '起飛 07:00 / 抵達 10:55 (預計出關 11:30)'
+                },
+                {
+                    id: 2,
+                    date: '2026-04-02',
+                    category: 'transport',
+                    name: '移動：關西機場 → 難波',
+                    time: '11:40',
+                    travelTime: 45,
+                    transportType: 'transit',
+                    note: '已事先購票',
+                    description: '📍 路線：南海電鐵空港急行 (Nankai Airport Exp.)\n🚉 區間：關西機場站 (Kansai Airport) → 南海難波站 (Namba)\n💡 提示：出站後依指示前往地鐵御堂筋線。'
+                },
+                {
+                    id: 3,
+                    date: '2026-04-02',
+                    category: 'transport',
+                    name: '移動：難波 → 本町 (飯店)',
+                    time: '12:40',
+                    travelTime: 15,
+                    transportType: 'transit',
+                    note: '轉乘御堂筋線 (紅線)',
+                    description: '🚉 區間：難波站 (M20) → 本町站 (M18)\n🚶 步行：由 11 號或 12 號出口出站，步行約 3-5 分鐘抵達飯店。'
+                },
+                {
+                    id: 4,
+                    date: '2026-04-02',
+                    category: 'accommodation',
+                    name: '東急 Stay 大阪本町',
+                    time: '13:00',
+                    travelTime: 0,
+                    transportType: 'walk',
+                    note: '先寄放行李',
+                    description: '先在大廳寄放行李，輕裝出發去大阪城！'
+                },
+                {
+                    id: 5,
+                    date: '2026-04-02',
+                    category: 'transport',
+                    name: '移動：本町 → 大阪城公園',
+                    time: '13:30',
+                    travelTime: 20,
+                    transportType: 'transit',
+                    note: '搭乘中央線 (綠線)',
+                    description: '🚉 區間：本町站 (C16) → 谷町四丁目站 (C18)\n🚶 步行：從 9 號出口出來，步行前往大阪城大手門方向，沿途可見護城河與櫻花。'
+                },
+                {
+                    id: 6,
+                    date: '2026-04-02',
+                    category: 'attraction',
+                    name: '大阪城公園 & 天守閣',
+                    time: '14:00',
+                    travelTime: 0,
+                    transportType: 'walk',
+                    note: '🌸 櫻花百選名所',
+                    openHours: '09:00 - 17:00 (最後入場 16:30)',
+                    ticket: '天守閣 ¥600 / 西之丸庭園 ¥200',
+                    description: '大阪的地標，園內種植約3000株櫻花。推薦前往「西之丸庭園」賞櫻，這裡以染井吉野櫻為主，能拍到天守閣與櫻花同框的絕美畫面。天守閣內展示豐臣秀吉的歷史文物，8樓展望台可俯瞰大阪市景。'
+                },
+                {
+                    id: 7,
+                    date: '2026-04-02',
+                    category: 'transport',
+                    name: '移動：大阪城 → 飯店',
+                    time: '16:30',
+                    travelTime: 20,
+                    transportType: 'transit',
+                    note: '回飯店辦理入住',
+                    description: '🚉 區間：谷町四丁目站 (C18) → 本町站 (C16) (搭乘中央線)\n返回飯店領取行李並辦理 Check-in。'
+                },
+                {
+                    id: 8,
+                    date: '2026-04-02',
+                    category: 'accommodation',
+                    name: '飯店 Check-in & 休息',
+                    time: '17:00',
+                    travelTime: 0,
+                    transportType: 'walk',
+                    note: '稍作整理與休息',
+                    description: '辦理入住手續，進房整理一下行李，補妝或休息片刻，準備晚上去逛街！'
+                },
+                {
+                    id: 9,
+                    date: '2026-04-02',
+                    category: 'transport',
+                    name: '移動：飯店 → 心齋橋',
+                    time: '17:45',
+                    travelTime: 15,
+                    transportType: 'walk',
+                    note: '步行或搭地鐵一站',
+                    description: '從本町慢慢散步至心齋橋商店街(約10-15分)，或者搭乘御堂筋線一站 (本町→心齋橋)。'
+                },
+                {
+                    id: 10,
+                    date: '2026-04-02',
+                    category: 'shopping',
+                    name: '心齋橋 & 道頓堀 晚餐',
+                    time: '18:00',
+                    travelTime: 0,
+                    transportType: 'walk',
+                    note: '逛街、吃晚餐、跑跑人看板',
+                    openHours: '依店家 (約至 20:00/21:00)',
+                    description: '大阪最熱鬧的購物區。心齋橋有大丸百貨、Uniqlo旗艦店、藥妝店。晚餐建議到道頓堀品嚐章魚燒、拉麵 (一蘭/金龍) 或大阪燒。別忘了在戎橋跟固力果跑跑人合照！'
+                },
+                {
+                    id: 11,
+                    date: '2026-04-02',
+                    category: 'transport',
+                    name: '移動：心齋橋 → 飯店',
+                    time: '21:00',
+                    travelTime: 15,
+                    transportType: 'walk',
+                    note: '步行或搭地鐵',
+                    description: '吃飽喝足後，散步回飯店消化一下，結束第一天的行程。'
+                },
+                
+                // === 4/3 (五) 奈良 & 伏見稻荷 ===
+                {
+                    id: 201,
+                    date: '2026-04-03',
+                    category: 'transport',
+                    name: '移動：飯店 → 奈良',
+                    time: '08:00',
+                    travelTime: 60,
+                    transportType: 'transit',
+                    note: '地鐵轉近鐵',
+                    description: '📍 路線：\n1. 飯店步行至 本町站\n2. 搭乘地鐵御堂筋線至 難波站 (M20)\n3. 出站步行至 近鐵大阪難波站\n4. 搭乘近鐵奈良線 (快速急行) 至 近鐵奈良站\n💡 提示：搭乘快速急行約 40 分鐘，比普通車快很多。'
+                },
+                {
+                    id: 202,
+                    date: '2026-04-03',
+                    category: 'attraction',
+                    name: '奈良公園 (梅花鹿公園)',
+                    time: '09:10',
+                    travelTime: 10,
+                    transportType: 'walk',
+                    note: '買鹿仙貝小心被圍攻',
+                    description: '從近鐵奈良站 2 號出口出來，沿著登大路往東走即達。沿途就會看到很多鹿。請注意手上的地圖或紙張，鹿可能會咬走。'
+                },
+                {
+                    id: 203,
+                    date: '2026-04-03',
+                    category: 'attraction',
+                    name: '東大寺 (大佛殿)',
+                    time: '10:00',
+                    travelTime: 15,
+                    transportType: 'walk',
+                    note: '世界最大木造建築',
+                    ticket: '¥600',
+                    openHours: '07:30 - 17:30',
+                    description: '穿越巨大的南大門（有金剛力士像），參觀大佛殿內的盧舍那佛。如果人不多，可以挑戰鑽「大佛鼻孔」柱子洞，聽說能保平安。'
+                },
+                {
+                    id: 204,
+                    date: '2026-04-03',
+                    category: 'attraction',
+                    name: '春日大社',
+                    time: '11:30',
+                    travelTime: 20,
+                    transportType: 'walk',
+                    note: '參道石燈籠',
+                    description: '沿著森林參道前往，這裡氣氛比較幽靜。以數千座石燈籠和吊燈籠聞名。如果走累了，可以在參道入口附近的茶屋休息吃點東西。'
+                },
+                {
+                    id: 205,
+                    date: '2026-04-03',
+                    category: 'transport',
+                    name: '移動：春日大社 → JR 奈良站',
+                    time: '13:00',
+                    travelTime: 25,
+                    transportType: 'transit',
+                    note: '搭乘巴士',
+                    description: '步行至「春日大社本殿」巴士站，搭乘奈良交通巴士 (70/97/98號) 前往 JR 奈良站 (約 15-20 分鐘)。\n💡 若步行需約 30-40 分鐘，建議搭車保留體力。'
+                },
+                {
+                    id: 206,
+                    date: '2026-04-03',
+                    category: 'transport',
+                    name: '移動：JR 奈良 → JR 稻荷',
+                    time: '13:30',
+                    travelTime: 35,
+                    transportType: 'transit',
+                    note: '搭乘 JR 奈良線',
+                    description: '🚉 區間：JR 奈良站 → JR 稻荷站\n💡 注意：請搭乘「普通」列車 (Miyakoji Rapid 不停稻荷)，或者搭快速到宇治/東福寺再轉普通車。稻荷站出站即是神社入口。'
+                },
+                {
+                    id: 207,
+                    date: '2026-04-03',
+                    category: 'attraction',
+                    name: '伏見稻荷大社',
+                    time: '14:10',
+                    travelTime: 0,
+                    transportType: 'walk',
+                    note: '千本鳥居',
+                    description: '必拍千本鳥居！建議往山上走一段，人潮會變少，比較好拍照。這裡狐狸是神的使者，繪馬也是狐狸形狀的喔。'
+                },
+                {
+                    id: 208,
+                    date: '2026-04-03',
+                    category: 'transport',
+                    name: '移動：稻荷 → 飯店 (經京都/新大阪)',
+                    time: '16:30',
+                    travelTime: 60,
+                    transportType: 'transit',
+                    note: 'JR 轉 地鐵',
+                    description: '1. JR 稻荷 → JR 京都 (奈良線)\n2. JR 京都 → JR 新大阪 (JR京都線/新快速)\n3. JR 新大阪 → 地鐵 新大阪 (轉乘御堂筋線)\n4. 地鐵 新大阪 → 本町 (M18)\n💡 這是利用 JR PASS 或單程票的快速走法。'
+                },
+                {
+                    id: 209,
+                    date: '2026-04-03',
+                    category: 'shopping',
+                    name: '晚上自由逛街',
+                    time: '18:30',
+                    travelTime: 0,
+                    transportType: 'walk',
+                    note: '自由活動',
+                    description: '回到本町/心齋橋區域。可以各自去藥妝店補貨，或是去難波 Parks、高島屋逛街。晚餐可相約吃燒肉或各自覓食。'
+                },
+
+                // === 4/4 (六) 京都清水寺 & 祇園 ===
+                {
+                    id: 301,
+                    date: '2026-04-04',
+                    category: 'transport',
+                    name: '移動：飯店 → 京都車站',
+                    time: '08:00',
+                    travelTime: 50,
+                    transportType: 'transit',
+                    note: '地鐵轉 JR (經新大阪)',
+                    description: '📍 路線：\n1. 飯店步行至 本町站\n2. 搭乘地鐵御堂筋線至 新大阪站 (M13)\n3. 站內轉乘 JR 京都線 (新快速) 至 JR 京都站\n💡 提示：在新大阪轉乘比在梅田(大阪站)簡單許多，請搭乘「新快速」列車，約 25 分鐘即可抵達京都。'
+                },
+                {
+                    id: 302,
+                    date: '2026-04-04',
+                    category: 'transport',
+                    name: '移動：京都車站 → 清水寺',
+                    time: '09:00',
+                    travelTime: 30,
+                    transportType: 'transit',
+                    note: '轉乘京都市巴士',
+                    description: '前往京都車站前的巴士總站 (D1 或 D2 乘車處)，搭乘 206 號或 100 號 (洛巴士) ，在「五條坂」或「清水道」下車，步行上坡約 10-15 分鐘抵達仁王門。'
+                },
+                {
+                    id: 303,
+                    date: '2026-04-04',
+                    category: 'attraction',
+                    name: '清水寺',
+                    time: '09:40',
+                    travelTime: 15,
+                    transportType: 'walk',
+                    note: '清水舞台、音羽瀑布',
+                    ticket: '¥400',
+                    openHours: '06:00 - 18:00',
+                    description: '京都最著名的古老寺院，必看懸空的「清水舞台」。參拜後可去「地主神社」求姻緣 (若整修中則略過)，最後別忘了在「音羽瀑布」排隊喝水祈福（分別代表學業、戀愛、長壽，只能選一道喝喔）。'
+                },
+                {
+                    id: 304,
+                    date: '2026-04-04',
+                    category: 'attraction',
+                    name: '散步：二三年坂 & 寧寧之道',
+                    time: '11:30',
+                    travelTime: 0,
+                    transportType: 'walk',
+                    note: '古色古香老街',
+                    description: '順著清水寺走下來，會經過三年坂（產寧坂）和二年坂。這裡有非常多日式雜貨與點心店。途中推薦去「星巴克京都二寧坂雅祥茶屋店」拍照，這是全球唯一設在百年町家裡的榻榻米星巴克。接著前往高台寺旁的寧寧之道。'
+                },
+                {
+                    id: 305,
+                    date: '2026-04-04',
+                    category: 'attraction',
+                    name: '祇園 & 花見小路',
+                    time: '13:00',
+                    travelTime: 15,
+                    transportType: 'walk',
+                    note: '藝妓與茶屋文化',
+                    description: '沿著寧寧之道走到八坂神社，再前往祇園區域。花見小路兩旁是保存良好的傳統茶屋，運氣好可能會看到藝妓或舞妓經過（請勿觸碰或阻擋拍照）。午餐建議在此區域或河原町解決。'
+                },
+                {
+                    id: 306,
+                    date: '2026-04-04',
+                    category: 'attraction',
+                    name: '鴨川 & 河原町商店街',
+                    time: '15:00',
+                    travelTime: 10,
+                    transportType: 'walk',
+                    note: '河岸散步與逛街',
+                    description: '從祇園跨過四條大橋就是鴨川，適合在河堤邊坐著休息吹風，欣賞河景。過橋後即進入河原町商圈，這裡有高島屋、Disney Store、各种藥妝與服飾店，非常好逛。'
+                },
+                {
+                    id: 307,
+                    date: '2026-04-04',
+                    category: 'transport',
+                    name: '移動：河原町 → 京都車站',
+                    time: '18:00',
+                    travelTime: 20,
+                    transportType: 'transit',
+                    note: '地鐵或巴士',
+                    description: '在四條河原町搭乘巴士回京都車站，或者走至地鐵四條站搭乘烏丸線至京都站。準備搭 JR 回大阪。'
+                },
+                {
+                    id: 308,
+                    date: '2026-04-04',
+                    category: 'transport',
+                    name: '移動：京都車站 → 飯店',
+                    time: '18:30',
+                    travelTime: 50,
+                    transportType: 'transit',
+                    note: 'JR 轉 地鐵 (經新大阪)',
+                    description: '📍 路線：\n1. JR 京都站 (搭乘 JR 京都線/新快速) → JR 新大阪站 (約 24 分)\n2. 站內轉乘地鐵御堂筋線 (新大阪 M13 → 本町 M18)\n3. 步行回飯店\n💡 這是最快也最單純的路線。晚餐建議在京都車站拉麵小路解決，或買便當回飯店享用。'
+                },
+                {
+                    id: 310,
+                    date: '2026-04-04',
+                    category: 'other',
+                    name: '飯店自由活動',
+                    time: '20:00',
+                    travelTime: 0,
+                    transportType: 'walk',
+                    note: '休息或整理行李',
+                    description: '經過一整天京都走路行程，腿應該很酸了，建議早點休息，或是在飯店附近超商買點宵夜。'
+                },
+
+                // === 4/5 (日) 海遊館 & 天王寺阿倍野 ===
+                {
+                    id: 401,
+                    date: '2026-04-05',
+                    category: 'transport',
+                    name: '移動：飯店 → 海遊館',
+                    time: '09:00',
+                    travelTime: 20,
+                    transportType: 'transit',
+                    note: '搭乘中央線 (綠線)',
+                    description: '📍 路線：\n1. 飯店步行至 本町站\n2. 搭乘地鐵中央線 (往宇宙廣場方向) 至 大阪港站 (C11)\n3. 1號或2號出口出站，步行約 5-10 分鐘抵達。'
+                },
+                {
+                    id: 402,
+                    date: '2026-04-05',
+                    category: 'attraction',
+                    name: '海遊館',
+                    time: '09:30',
+                    travelTime: 0,
+                    transportType: 'walk',
+                    note: '世界最大級水族館',
+                    ticket: '¥2,700',
+                    openHours: '09:30 - 20:00',
+                    description: '必看巨大的「太平洋」水槽與鎮館之寶——鯨鯊。館內設計是從8樓螺旋狀往下參觀，模擬從海面潛入深海的過程。旁邊的天保山摩天輪也可以順道看看。'
+                },
+                {
+                    id: 403,
+                    date: '2026-04-05',
+                    category: 'transport',
+                    name: '移動：海遊館 → 通天閣',
+                    time: '12:00',
+                    travelTime: 30,
+                    transportType: 'transit',
+                    note: '中央線轉堺筋線',
+                    description: '1. 大阪港站 (中央線) → 堺筋本町站 (C17)\n2. 轉乘堺筋線 (咖啡色線) → 惠美須町站 (K18)\n3. 3號出口出站，通天閣就在眼前。'
+                },
+                {
+                    id: 404,
+                    date: '2026-04-05',
+                    category: 'attraction',
+                    name: '通天閣 & 新世界',
+                    time: '12:40',
+                    travelTime: 0,
+                    transportType: 'walk',
+                    note: '大阪懷舊地標',
+                    description: '這裡充滿昭和時代的懷舊氛圍，巨大的河豚招牌是必拍景點。可以上通天閣展望台摸摸Billiken神像的腳底求好運。'
+                },
+                {
+                    id: 405,
+                    date: '2026-04-05',
+                    category: 'food',
+                    name: '午餐：元祖炸串',
+                    time: '13:00',
+                    travelTime: 0,
+                    transportType: 'walk',
+                    note: '禁止二次沾醬',
+                    description: '在新世界商店街享用大阪名物「炸串 (Kushikatsu)」。推薦「達摩 (Daruma)」或「八重勝」。記得醬汁是共用的，咬過後絕對不能再沾喔！'
+                },
+                {
+                    id: 406,
+                    date: '2026-04-05',
+                    category: 'attraction',
+                    name: '天王寺動物園',
+                    time: '14:30',
+                    travelTime: 10,
+                    transportType: 'walk',
+                    note: '百年動物園',
+                    ticket: '¥500',
+                    openHours: '09:30 - 17:00',
+                    description: '從新世界步行即可抵達「新世界大門」。園區內有模擬非洲熱帶草原的生態展示區，能近距離觀察河馬、獅子等動物。'
+                },
+                {
+                    id: 407,
+                    date: '2026-04-05',
+                    category: 'transport',
+                    name: '移動：動物園 → 阿倍野',
+                    time: '16:30',
+                    travelTime: 15,
+                    transportType: 'walk',
+                    note: '穿越天王寺公園',
+                    description: '從動物園出來，穿越寬闊漂亮的「天王寺公園 (Ten-Shiba)」草皮區，前方最高的摩天大樓就是阿倍野 HARUKAS。'
+                },
+                {
+                    id: 408,
+                    date: '2026-04-05',
+                    category: 'attraction',
+                    name: '阿倍野 HARUKAS 300',
+                    time: '17:00',
+                    travelTime: 0,
+                    transportType: 'walk',
+                    note: '絕美日落與夜景',
+                    ticket: '¥1,800',
+                    openHours: '09:00 - 22:00',
+                    description: '登上 60 樓展望台，360 度俯瞰大阪全景。建議在日落前抵達，可以一次欣賞夕陽與百萬夜景。樓下的近鐵百貨也很好逛，甜點伴手禮豐富。'
+                },
+                {
+                    id: 409,
+                    date: '2026-04-05',
+                    category: 'transport',
+                    name: '移動：天王寺 → 飯店',
+                    time: '19:30',
+                    travelTime: 15,
+                    transportType: 'transit',
+                    note: '御堂筋線直達',
+                    description: '從天王寺站 (M23) 搭乘御堂筋線，直達 本町站 (M18)。'
+                },
+                {
+                    id: 410,
+                    date: '2026-04-05',
+                    category: 'other',
+                    name: '回飯店休息',
+                    time: '20:00',
+                    travelTime: 0,
+                    transportType: 'walk',
+                    note: '整理戰利品',
+                    description: '最後一晚了，記得整理行李，確認伴手禮是否買齊，明天就要回程囉。'
+                },
+
+                // === 4/6 (一) 回程 ===
+                {
+                    id: 501,
+                    date: '2026-04-06',
+                    category: 'transport',
+                    name: '移動：飯店 → 關西機場',
+                    time: '08:30',
+                    travelTime: 60,
+                    transportType: 'transit',
+                    note: '地鐵轉南海電鐵',
+                    description: '1. 地鐵御堂筋線：本町 (M18) → 難波 (M20)\n2. 南海電鐵：難波 → 關西機場 (搭乘空港急行或 Rapi:t)\n💡 雖然班機是 12:00，但建議 10:00 前抵達機場比較充裕。'
+                },
+                {
+                    id: 502,
+                    date: '2026-04-06',
+                    category: 'other',
+                    name: '機場報到 & 行李托運',
+                    time: '10:00',
+                    travelTime: 0,
+                    transportType: 'walk',
+                    note: 'IT-285 (第一航廈)',
+                    description: '前往台灣虎航櫃台辦理登機。記得再次確認隨身行李內沒有超過 100ml 的液體、剪刀等違禁品。行動電源和電池請務必隨身攜帶，不可托運。'
+                },
+                {
+                    id: 503,
+                    date: '2026-04-06',
+                    category: 'shopping',
+                    name: '免稅店掃貨 & 伴手禮',
+                    time: '10:40',
+                    travelTime: 0,
+                    transportType: 'walk',
+                    note: '🎁 必買推薦清單',
+                    description: '過海關後的最後衝刺！推薦購買：\n1. 🍫 ROYCE\' 生巧克力 & 洋芋片 (記得買保冷袋)\n2. 🍌 東京香蕉 (Tokyo Banana) - 這裡也買得到！\n3. 🍰 LeTAO 雙層乳酪蛋糕 (來自北海道的美味)\n4. 🍟 薯條三兄弟 (Jaga Pokkuru)\n5. 🍵 京都北山茶之菓 (濃郁抹茶餅乾)\n6. 🍬 呼吸巧克力 (大阪限定，大包裝適合分送)\n💡 提示：剩下的日幣零錢可以在這裡全部花掉，不足的金額再刷卡。'
+                },
+                {
+                    id: 504,
+                    date: '2026-04-06',
+                    category: 'flight',
+                    name: '航班 IT-285 KIX->KHH',
+                    time: '12:00',
+                    travelTime: 0,
+                    transportType: 'flight',
+                    note: '起飛 12:00 / 抵達 14:00',
+                    description: '帶著滿滿的回憶（和超重的行李）回家囉！✈️ 抵達高雄後記得領取行李。'
+                }
+            ];
+            
+            // 使用 fullItineraryData 作為預設值，若 localStorage 有資料則用 localStorage，否則用 fullItineraryData (因為我們現在希望重置後能看到資料)
+            // 但為了尊重「清空」的請求，我們在 mount 時檢查，如果 localStorage 裡真的是空的陣列 []，那它就會顯示空白。
+            // 這裡為了方便，我們預設如果 localStorage 沒東西，就載入完整的。
+            const itineraryList = ref(JSON.parse(localStorage.getItem('sakura_itinerary')) || fullItineraryData);
+            
+            const filteredItinerary = computed(() => itineraryList.value.filter(item => item.date === selectedDate.value).sort((a, b) => a.time.localeCompare(b.time)));
+            
+            // 重置功能：強制將行程表恢復為預設的完整資料
+            const resetToDefaultItinerary = () => {
+                if (confirm('確定要重置行程表嗎？這將會覆蓋您目前的變更，並載入預設的 4/2~4/6 完整行程。')) {
+                    itineraryList.value = JSON.parse(JSON.stringify(fullItineraryData));
+                    saveToLocal('sakura_itinerary', itineraryList.value);
+                    alert('行程已重置為預設狀態！');
+                }
+            };
+
+            // === 購物清單邏輯更新 (成員過濾) ===
+            const shoppingList = ref(JSON.parse(localStorage.getItem('sakura_shopping')) || []);
+            const filteredShoppingList = computed(() => {
+                if (!currentMemberFilter.value) return shoppingList.value;
+                return shoppingList.value.filter(item => item.owner === currentMemberFilter.value);
+            });
+
+            // === 花費邏輯更新 (成員過濾) ===
+            const expenses = ref(JSON.parse(localStorage.getItem('sakura_expenses')) || []);
+            const filteredExpenses = computed(() => {
+                if (!currentMemberFilter.value) return expenses.value;
+                return expenses.value.filter(item => item.owner === currentMemberFilter.value);
+            });
+            const filteredTotalExpense = computed(() => filteredExpenses.value.reduce((sum, item) => sum + Number(item.amount), 0));
+            const totalExpense = computed(() => expenses.value.reduce((sum, item) => sum + Number(item.amount), 0)); // 保留一個總計做參考
+
+            const exchange = reactive({ jpy: '', twd: '' });
+            const calcTwd = () => { exchange.twd = exchange.jpy ? Math.round(exchange.jpy * 0.218) : ''; }
+            const today = new Date().toLocaleDateString();
+            const modal = reactive({ show: false, type: '', title: '', isEdit: false });
+            const formData = reactive({});
+            
+            const openModal = (type, item = null) => { 
+                modal.type = type; 
+                modal.show = true; 
+                modal.isEdit = !!item; 
+                Object.keys(formData).forEach(key => delete formData[key]); 
+                if (item) { 
+                    modal.title = '編輯'; 
+                    Object.assign(formData, JSON.parse(JSON.stringify(item))); 
+                } else { 
+                    if (type === 'itinerary') { 
+                        modal.title = '新增行程'; 
+                        Object.assign(formData, { date: selectedDate.value, category: 'attraction', transportType: 'walk', travelTime: 15, name: '', time: '10:00' }); 
+                    } else if (type === 'shopping') { 
+                        modal.title = '新增購物清單'; 
+                        Object.assign(formData, { name: '', image: '', bought: false, owner: currentMemberFilter.value || travelers.value[1] }); // 預設為第一位成員 '翔'
+                    } else if (type === 'expense') { 
+                        modal.title = '新增花費'; 
+                        Object.assign(formData, { date: selectedDate.value, category: 'food', method: '現金', amount: '', owner: currentMemberFilter.value || travelers.value[1] }); // 預設為第一位成員 '翔'
+                    } 
+                } 
+            };
+            const closeModal = () => modal.show = false;
+            const submitForm = () => { if (modal.type === 'itinerary') { if (modal.isEdit) { const index = itineraryList.value.findIndex(i => i.id === formData.id); if (index !== -1) itineraryList.value[index] = { ...formData }; } else { itineraryList.value.push({ ...formData, id: Date.now() }); } saveToLocal('sakura_itinerary', itineraryList.value); } else if (modal.type === 'shopping') { shoppingList.value.push({ ...formData }); saveToLocal('sakura_shopping', shoppingList.value); } else if (modal.type === 'expense') { expenses.value.push({ ...formData }); saveToLocal('sakura_expenses', expenses.value); } closeModal(); };
+            const confirmDeleteItinerary = () => { if (confirm('確定要刪除這個行程嗎？')) { itineraryList.value = itineraryList.value.filter(i => i.id !== formData.id); saveToLocal('sakura_itinerary', itineraryList.value); closeModal(); } };
+            const deleteItineraryItem = (id) => { if (confirm('確定要直接刪除此行程？')) { itineraryList.value = itineraryList.value.filter(i => i.id !== id); saveToLocal('sakura_itinerary', itineraryList.value); } };
+            const deleteShoppingItem = (index) => { if(confirm('刪除此商品？')) { shoppingList.value.splice(index, 1); saveToLocal('sakura_shopping', shoppingList.value); } }
+            const deleteExpense = (index) => { if(confirm('刪除此紀錄？')) { expenses.value.splice(index, 1); saveToLocal('sakura_expenses', expenses.value); } }
+            const handleImageUpload = (e) => { const file = e.target.files[0]; if (!file) return; const reader = new FileReader(); reader.onload = (e) => { formData.image = e.target.result; }; reader.readAsDataURL(file); };
+            const moveItem = (index, direction) => { alert("拖曳排序功能需後端或更複雜的狀態管理，此為展示版本。"); };
+            const openMap = (keyword) => { window.open(`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(keyword)}`, '_blank'); };
+            const saveToLocal = (key, data) => localStorage.setItem(key, JSON.stringify(data));
+            const getCategoryLabel = (cat) => ({ attraction: '景點', food: '美食', shopping: '購物', accommodation: '住宿', flight: '航班', transport: '交通', other: '其他' }[cat] || '其他');
+            const getCategoryColor = (cat) => ({ attraction: 'bg-red-100 text-red-500', food: 'bg-orange-100 text-orange-500', shopping: 'bg-pink-100 text-pink-500', accommodation: 'bg-purple-100 text-purple-500', transport: 'bg-green-100 text-green-600' }[cat] || 'bg-gray-100 text-gray-500');
+            const getTransportIcon = (type) => type === 'walk' ? 'fa-solid fa-person-walking' : 'fa-solid fa-train-subway';
+            const getExpenseIcon = (cat) => `fa-solid ${{ transport: 'fa-train', food: 'fa-utensils', accommodation: 'fa-bed', ticket: 'fa-ticket', shopping: 'fa-bag-shopping', other: 'fa-circle' }[cat] || 'fa-circle'}`;
+
+            return { currentTab, tabs, days, selectedDate, filteredItinerary, modal, formData, openModal, closeModal, submitForm, shoppingList, filteredShoppingList, expenses, filteredExpenses, totalExpense, filteredTotalExpense, exchange, calcTwd, today, getCategoryLabel, getCategoryColor, getTransportIcon, getExpenseIcon, editItinerary: (item) => openModal('itinerary', item), confirmDeleteItinerary, deleteItineraryItem, deleteShoppingItem, deleteExpense, handleImageUpload, moveItem, openMap, isWeatherExpanded, toggleWeather, weatherData, weatherLoading, travelers, shoppingTravelers, currentMemberFilter, currentDayCities, changeWeatherCity, bannerImage, handleBannerUpload, daysUntilTrip, resetToDefaultItinerary };
+        }
+    }).mount('#app');
+</script>
+
+<style>
+    @keyframes slide-up { from { transform: translateY(100%); } to { transform: translateY(0); } }
+    .animate-slide-up { animation: slide-up 0.3s ease-out forwards; }
+    @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+    .animate-fade-in { animation: fade-in 0.2s ease-out forwards; }
+    .text-shadow { text-shadow: 0 2px 4px rgba(0,0,0,0.5); }
+</style>
+</body>
+</html>
